@@ -138,6 +138,13 @@ sensors should work. **None of them have been tested.** If you run a P1, X1 or A
 as unverified and check the History view after your first print before trusting it. Reports are
 welcome — that is what the issue templates are for.
 
+**AMS units with more than four trays.** A unit is drawn and charged with the trays it
+reports, not with four. The **P3C's AMS 3P (seven trays)** was read off a live machine and is
+covered by tests: its device goes by a name rather than a number (`…_AMS_3P`), and its figures
+say `AMS 3P Tray 2`, both of which the ledger now resolves. The **H3C (nine trays)** is
+expected to work the same way, but no H3C has been read yet. After the first print from tray 5
+or above, check the History view, and report the H3C's AMS device name if it differs.
+
 **More than one printer, on one inventory.** Every Bambu Lab machine `ha-bambulab` describes
 is discovered and followed. There is nothing to configure: the AMS and Printer tabs draw a
 section per machine, each print is deducted from the spools in *its own* machine's trays, and
@@ -387,7 +394,7 @@ says so before you press it. **Admin only for writing** — these values change 
 ledger behaves, which *is* an administrative act. Non-admins see the values read-only with a line
 explaining why, because a hidden tab invites "it's broken".
 
-The tab also carries the **language override**: Auto, English or Español. It is stored per
+The tab also carries the **language override**: Auto, English, Español, Deutsch or Türkçe. It is stored per
 device, because the language of this panel on this phone is a device preference and not ledger
 state. Left on Auto, the panel follows your Home Assistant profile language.
 
@@ -444,8 +451,8 @@ afterwards — the balance is the one thing the ledger genuinely cannot recover 
 
 **My Home Assistant is not in English. Do I need to change anything?**
 No. Filament Ledger resolves the printer's entities through the device registry, never by their
-entity ids, so localised entity names are irrelevant to it. The panel itself speaks English and
-Spanish and follows your profile language; anything else falls back to English, and the Settings
+entity ids, so localised entity names are irrelevant to it. The panel itself speaks English, Spanish,
+German and Turkish and follows your profile language; anything else falls back to English. The Settings
 tab lets you override it per device.
 
 **The Printer tab says "No printer connected".**
@@ -496,7 +503,7 @@ uv run pytest -q              # the whole suite: 898 tests
 ```
 
 The design is written down before it is built. [docs/](docs/) holds the contract — sixteen
-numbered documents and eight ADRs — and it is the document, not the code, that is amended first
+numbered documents and nine ADRs — and it is the document, not the code, that is amended first
 when something changes:
 
 | Document | Contents |

@@ -1,0 +1,255 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Filament Ledger",
+        "description": "Verfolge, wie viel Filament du wirklich noch hast — mit doppelter Buchführung statt Schätzung. Alles hier lässt sich später ändern.",
+        "data": {
+          "default_opening_weight": "Standard-Anfangsgewicht (g)",
+          "default_core_weight": "Standardgewicht der leeren Spule (g)",
+          "anomaly_threshold": "Abgleich markieren ab einer Abweichung von (%)",
+          "auto_mount_on_rfid": "Erkannte Spulen automatisch zuordnen",
+          "auto_register_on_detect": "Unbekannte Spulen automatisch erfassen (jede Marke)",
+          "low_stock_threshold_g": "Schwelle für niedrigen Bestand (g)"
+        },
+        "data_description": {
+          "default_opening_weight": "Was eine neue Spule enthält. Bambu-Spulen haben 1000 g.",
+          "default_core_weight": "Die nackte Spule ohne Filament. Eine Küchenwaage wiegt die ganze Spule, also zieht das Ledger diesen Wert für dich ab. Bambu-Spulen wiegen etwa 250 g.",
+          "anomaly_threshold": "Wenn die Waage um mehr als diesen Wert vom Ledger abweicht, stimmt vorher etwas systematisch nicht, und ein Blick lohnt sich.",
+          "auto_mount_on_rfid": "Wenn der Drucker einen bekannten Chip liest, diese Spule als in diesem Slot eingelegt buchen. Schalte das aus, wenn du erfasste Spulen nur kurz einlegst und ihre gebuchten Orte unverändert bleiben sollen.",
+          "auto_register_on_detect": "Erkannte Spulen mit Material und Farbe erfassen, mit oder ohne RFID. Das Anfangsgewicht ist der Nennwert oder der eingestellte Standard, nicht ein gemessener Rest. Erfassen ohne Chip setzt zusätzlich automatisches Zuordnen voraus.",
+          "low_stock_threshold_g": "Schwelle für niedrigen Bestand (g)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Filament Ledger ist bereits eingerichtet. Ein einziger Bestand ist der Sinn der Sache."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Filament Ledger",
+        "data": {
+          "default_opening_weight": "Standard-Anfangsgewicht (g)",
+          "default_core_weight": "Standardgewicht der leeren Spule (g)",
+          "anomaly_threshold": "Abgleich markieren ab einer Abweichung von (%)",
+          "auto_mount_on_rfid": "Erkannte Spulen automatisch zuordnen",
+          "auto_register_on_detect": "Unbekannte Spulen automatisch erfassen (jede Marke)",
+          "low_stock_threshold_g": "Schwelle für niedrigen Bestand (g)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "total_stock": {
+        "name": "Gesamtbestand"
+      },
+      "spool_count": {
+        "name": "Spulen"
+      },
+      "needs_weighing": {
+        "name": "Zu wiegen"
+      },
+      "pending_reviews": {
+        "name": "Offene Prüfungen"
+      }
+    },
+    "binary_sensor": {
+      "low_stock": {
+        "name": "Niedriger Bestand"
+      }
+    }
+  },
+  "services": {
+    "register_spool": {
+      "name": "Spule erfassen",
+      "description": "Eine Spule zum Bestand hinzufügen. Sie entsteht mit einer Anfangsbestand-Buchung — einen Bestand ohne erklärenden Eintrag gibt es nicht.",
+      "fields": {
+        "material": {
+          "name": "Material",
+          "description": "Filamentart."
+        },
+        "material_other": {
+          "name": "Materialname",
+          "description": "Nur wenn das Material SONSTIGES ist."
+        },
+        "colour": {
+          "name": "Farbe",
+          "description": "RRGGBB oder RRGGBBAA, mit oder ohne führendes #."
+        },
+        "opening_weight": {
+          "name": "Anfangsgewicht",
+          "description": "Reines Filament, ohne Spule."
+        },
+        "core_weight": {
+          "name": "Gewicht der leeren Spule",
+          "description": "Die nackte Spule. Damit wird ein Waagenwert in Filamentmasse umgerechnet."
+        },
+        "vendor": {
+          "name": "Hersteller",
+          "description": "Wer es hergestellt hat."
+        },
+        "label": {
+          "name": "Bezeichnung",
+          "description": "Dein eigener Name für diese Spule."
+        },
+        "tag_uid": {
+          "name": "RFID-Chip",
+          "description": "Optional. Ein Bambu-Chip kennzeichnet eine Charge, keine einzelne Spule."
+        },
+        "confirm_duplicate_tag": {
+          "name": "Doppelten Chip erlauben",
+          "description": "Zwei Spulen aus derselben Charge teilen sich einen Chip. Erlaubt, muss aber bewusst geschehen."
+        }
+      }
+    },
+    "reconcile_spool": {
+      "name": "Spule wiegen",
+      "description": "Einen Bestand anhand einer echten Messung korrigieren. Die Differenz wird als Buchung erfasst, damit die Abweichung sichtbar bleibt, statt stillschweigend zu verschwinden.",
+      "fields": {
+        "spool_id": {
+          "name": "Spule",
+          "description": "Welche Spule."
+        },
+        "measured_g": {
+          "name": "Gemessenes Gewicht",
+          "description": "Was die Waage anzeigt."
+        },
+        "includes_core": {
+          "name": "Inklusive Spule",
+          "description": "An, wenn du die ganze Spule gewogen hast."
+        },
+        "note": {
+          "name": "Notiz",
+          "description": "Alles, was du dir merken willst."
+        }
+      }
+    },
+    "discard_filament": {
+      "name": "Filament entsorgen",
+      "description": "Weggeworfenes Filament erfassen — eine ganze Spule oder einen Teil davon.",
+      "fields": {
+        "spool_id": {
+          "name": "Spule",
+          "description": "Welche Spule."
+        },
+        "mode": {
+          "name": "Modus",
+          "description": "Die ganze Spule oder eine Teilmenge."
+        },
+        "amount_g": {
+          "name": "Menge",
+          "description": "Pflicht bei einer Teilentsorgung."
+        },
+        "reason": {
+          "name": "Grund",
+          "description": "Pflicht. In sechs Monaten erinnert sich niemand mehr."
+        }
+      }
+    },
+    "adjust_spool": {
+      "name": "Spule anpassen",
+      "description": "Eine freie Korrektur für Fälle, die die anderen Aktionen nicht abdecken.",
+      "fields": {
+        "spool_id": {
+          "name": "Spule",
+          "description": "Welche Spule."
+        },
+        "amount_g": {
+          "name": "Menge",
+          "description": "Negativ zieht ab, positiv fügt hinzu."
+        },
+        "reason": {
+          "name": "Grund",
+          "description": "Pflicht. Eine unerklärte Anpassung ist von einem Fehler nicht zu unterscheiden."
+        }
+      }
+    },
+    "mount_spool": {
+      "name": "Spule einlegen",
+      "description": "Eine Spule in einen AMS-Slot oder auf den Spulenhalter des Druckers legen. Bucht nichts — eine Spule umzustecken verbraucht kein Filament.",
+      "fields": {
+        "spool_id": {
+          "name": "Spule",
+          "description": "Welche Spule."
+        },
+        "printer": {
+          "name": "Drucker",
+          "description": "Die Seriennummer des Geräts. Leer lassen, solange dieses Ledger einem Drucker folgt; angeben, sobald es mehreren folgt, denn eine Slotnummer allein sagt dann nicht mehr, welches Gerät gemeint ist."
+        },
+        "ams": {
+          "name": "AMS-Einheit",
+          "description": "Welches AMS an diesem Drucker, nummeriert wie der Drucker es nummeriert. Für das erste leer lassen."
+        },
+        "external": {
+          "name": "Direkte Zuführung",
+          "description": "Einschalten, um auf den Spulenhalter des Druckers statt in einen Slot einzulegen. Den Slot dann leer lassen — der Halter hat keinen."
+        },
+        "holder": {
+          "name": "Halter",
+          "description": "Welcher Spulenhalter, 1 oder 2. Ein Drucker mit zwei Düsen hat zwei; für den ersten leer lassen, den jedes andere Gerät hat."
+        },
+        "slot": {
+          "name": "Slot",
+          "description": "AMS-Slot, ab 1 — vier bei einem AMS 2, sieben bei einem AMS 3P, neun bei einem H3C. Gib einen Slot an oder schalte die direkte Zuführung ein — nie keins von beiden."
+        }
+      }
+    },
+    "unmount_spool": {
+      "name": "Spule entnehmen",
+      "description": "Eine Spule zurück ins Lager legen. Bucht nichts.",
+      "fields": {
+        "spool_id": {
+          "name": "Spule",
+          "description": "Welche Spule."
+        }
+      }
+    },
+    "approve_review": {
+      "name": "Prüfung bestätigen",
+      "description": "Bestätigen, was ein unterbrochener Druck verbraucht hat. Nur die Bestätigung schreibt ins Ledger — deine Zahlen haben immer Vorrang vor der Schätzung.",
+      "fields": {
+        "review_id": {
+          "name": "Prüfung",
+          "description": "Welche offene Prüfung."
+        },
+        "amounts": {
+          "name": "Korrigierte Mengen",
+          "description": "Gramm je Slotnummer — zum Beispiel Slot 1 auf 28,4. Ersetzt die Schätzung für die genannten Slots."
+        },
+        "assign": {
+          "name": "Spulenzuordnung",
+          "description": "Spulen-ID je Slotnummer — zum Beispiel Slot 3 auf eine Spulen-ID. Gibt den ganzen Slot einer Spule; damit wird ein Slot geklärt, den die Prüfung ohne Spule erfasst hat."
+        },
+        "charges": {
+          "name": "Auf Spulen aufteilen",
+          "description": "Für einen Slot, der aus mehr als einer Spule gespeist hat: eine Liste aus Spulen-ID und Gramm je Slotnummer. Die Beträge eines Slots müssen zusammen ergeben, was dieser Slot bestätigt. Nutze für einen Slot entweder dies oder die Zuordnung, nie beides."
+        },
+        "note": {
+          "name": "Notiz",
+          "description": "Alles, was du dir zu dieser Entscheidung merken willst."
+        }
+      }
+    },
+    "dismiss_review": {
+      "name": "Prüfung verwerfen",
+      "description": "Eine Prüfung ohne Verbrauch abschließen. Eine erfasste Entscheidung, keine Löschung.",
+      "fields": {
+        "review_id": {
+          "name": "Prüfung",
+          "description": "Welche offene Prüfung."
+        },
+        "note": {
+          "name": "Notiz",
+          "description": "Warum nichts gebucht wird — ein Fehler in der ersten Schicht, ein Fehlalarm."
+        }
+      }
+    },
+    "sync_trays": {
+      "name": "Mit Drucker abgleichen",
+      "description": "Alle AMS-Slots neu einlesen und das Ledger mit dem abgleichen, was der Drucker gerade meldet. Bekannte Chips legen ihre Spulen ein, unbekannte werden gemeldet, und nichts wird erfunden. Derselbe Durchlauf läuft automatisch beim Start."
+    }
+  }
+}

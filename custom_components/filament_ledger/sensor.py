@@ -19,6 +19,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import UnitOfMass
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -60,6 +61,18 @@ async def async_setup_entry(
         """
         snapshot = runtime.coordinator.data
         summaries = snapshot.spools if snapshot else []
+        if snapshot:  # before the first refresh every spool would look gone
+            # A deleted or discarded spool leaves the snapshot; drop its device (and with
+            # it the entity) so it stops haunting the integration page. Also sweeps
+            # orphans left by earlier versions: the registry, not `known_spool_ids`, is
+            # the source.
+            live = {s.spool.id for s in summaries}
+            registry = dr.async_get(hass)
+            for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+                ids = {i for d, i in device.identifiers if d == DOMAIN}
+                if ids and not ids & (live | {entry.entry_id}):
+                    registry.async_remove_device(device.id)
+            runtime.known_spool_ids.intersection_update(live)
         fresh = [s for s in summaries if s.spool.id not in runtime.known_spool_ids]
         if not fresh:
             return
@@ -146,14 +159,16 @@ class LedgerAggregateSensor(LedgerEntity, SensorEntity):
         entry: LedgerConfigEntry,
         *,
         key: str,
-        name: str,
         icon: str,
         value: Callable[[LedgerSnapshot], int],
     ) -> None:
         super().__init__(runtime, entry)
         self._value = value
         self._attr_unique_id = f"{DOMAIN}_{key}"
-        self._attr_name = name
+        # Named through `translations/*.json` (`entity.sensor.<key>.name`), so the name
+        # follows the instance's language. The unique id is unchanged, so an entity that
+        # already exists keeps its entity id; only the name shown beside it changes.
+        self._attr_translation_key = key
         self._attr_icon = icon
 
     @property
@@ -181,7 +196,6 @@ class TotalStockSensor(LedgerAggregateSensor):
             runtime,
             entry,
             key="total_stock",
-            name="Total stock",
             icon="mdi:sigma",
             # The exact balances are summed and rounded once, exactly as `Queries.stock()`
             # does for the websocket — summing per-spool roundings would let the sensor
@@ -200,7 +214,6 @@ class SpoolCountSensor(LedgerAggregateSensor):
             runtime,
             entry,
             key="spool_count",
-            name="Spools",
             icon="mdi:database",
             value=lambda snapshot: len([s for s in snapshot.spools if s.state.counts_as_stock]),
         )
@@ -215,7 +228,6 @@ class NeedsWeighingSensor(LedgerAggregateSensor):
             runtime,
             entry,
             key="needs_weighing",
-            name="Needs weighing",
             icon="mdi:scale-balance",
             value=lambda snapshot: len(
                 [
@@ -250,7 +262,6 @@ class PendingReviewsSensor(LedgerAggregateSensor):
             runtime,
             entry,
             key="pending_reviews",
-            name="Pending reviews",
             icon="mdi:clipboard-alert",
             value=lambda snapshot: snapshot.pending_review_count,
         )

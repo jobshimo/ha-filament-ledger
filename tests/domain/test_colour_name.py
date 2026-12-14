@@ -47,13 +47,19 @@ class TestColourName:
         assert colour_name(YELLOW, "es") == "Amarillo"
         assert colour_name(YELLOW, "es-419") == "Amarillo"
         # Every other language falls back to English, as the panel translator does.
-        assert colour_name(YELLOW, "de") == "Yellow"
+        assert colour_name(YELLOW, "fr") == "Yellow"
+
+    def test_german_names_for_any_regional_german(self) -> None:
+        assert colour_name(YELLOW, "de") == "Gelb"
+        assert colour_name(YELLOW, "de-AT") == "Gelb"
+        assert colour_name(Colour.parse("FFFFFF"), "de_CH") == "Weiß"
 
 
 class TestLabelWithColour:
     def test_the_colour_word_joins_the_product_name(self) -> None:
         assert label_with_colour("Bambu PLA Basic", YELLOW, "en") == "Bambu PLA Basic Yellow"
         assert label_with_colour("Bambu PLA Basic", YELLOW, "es") == "Bambu PLA Basic Amarillo"
+        assert label_with_colour("Bambu PLA Basic", YELLOW, "de") == "Bambu PLA Basic Gelb"
 
     def test_a_nameless_reading_is_labelled_by_colour_alone(self) -> None:
         """The material and vendor already render beside the label on every card, so the
@@ -66,6 +72,7 @@ class TestLabelWithColour:
         black = Colour.parse("000000")
         assert label_with_colour("PLA Basic Black", black, "es") == "PLA Basic Black"
         assert label_with_colour("PLA Basic negro", black, "en") == "PLA Basic negro"
+        assert label_with_colour("PLA Basic Schwarz", black, "es") == "PLA Basic Schwarz"
 
     def test_a_word_hiding_inside_another_does_not_count(self) -> None:
         """ "Limestone" contains the letters of Lime and names no colour: dropping the

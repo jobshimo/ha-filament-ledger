@@ -5,13 +5,10 @@ ledger with that observation. It refuses in one direction on purpose (docs/04-us
 UC-02): an ambiguous tag never picks a candidate, because choosing wrong means every
 subsequent print deducts from a spool sitting on a shelf.
 
-An unknown tag is refused more narrowly than it used to be. When the reading carries the
-full Bambu payload — a material string *and* a colour — and `auto_register_on_detect` is
-on, the spool registers itself and then mounts through the ordinary path: nothing there
-is a guess, because everything is what the RFID said — the opening weight is the reel's
-own `tray_weight`, falling back to the configured default for a tag that declines to
-give one. A reading missing either hint still only reports, because a spool the system
-cannot describe is a spool it must not invent.
+When a reading carries material and colour and auto-registration is enabled, an unknown
+spool is registered. Tagged spools resolve by identity. Untagged spools require auto-mount
+as well and register atomically into an unassigned slot, so replays cannot create duplicates.
+The opening weight is nominal or the configured default, never a measurement of what remains.
 
 **That opening weight is what the reel held new, and a reel is not always new.** Meeting
 a half-used spool for the first time therefore opens it overstated — exactly as the
@@ -24,11 +21,9 @@ prompt are the honest answer, and they already cover this spool from its first e
 consumes no filament. (Auto-registration delegates to `RegisterSpool`, whose opening
 balance is UC-01's own rule, not this use case's.)
 
-An occupied tray whose tag is unreadable changes nothing. The use cases in
-docs/04-use-cases.md authorise automatic action on a tag appearing (UC-02) or the tray
-emptying (UC-03) — an unreadable tag is neither. It identifies no spool to mount, and the
-spool the ledger has in that tray may well be the untagged one the user mounted by hand;
-unmounting it on silence would fight every manual mount of a third-party spool.
+An occupied slot's assignment survives unreadable RFID. Without identity, matching a
+stored reel by material and colour would merge distinct physical reels. An observed empty
+slot ends its assignment; the next occupied reading can register a new reel.
 """
 
 from __future__ import annotations
@@ -49,9 +44,9 @@ from ..domain.event import (
 )
 from ..domain.model.spool import Spool
 from ..domain.port.clock import Clock
-from ..domain.port.repositories import SpoolRepository
+from ..domain.port.repositories import SpoolFilter, SpoolRepository
 from ..domain.port.unit_of_work import UnitOfWork
-from ..domain.value.colour_name import label_with_colour
+from ..domain.value.colour_name import base_language, label_with_colour
 from ..domain.value.grams import Grams
 from ..domain.value.identifiers import TagSource, TagUid, TrayRef
 from ..domain.value.location import AmsSlot
@@ -88,16 +83,20 @@ _RETIRED_BY_UPGRADE: dict[str, str] = {
         "{survivor} siempre fueron una sola bobina física, vista por sus dos caras. "
         "Restáurala desde la Papelera si eso no es correcto."
     ),
+    "de": (
+        "Automatisch aussortiert, als dieses Ledger lernte, Spulen an ihrer eigenen Identität "
+        "statt am RFID-Chip zu erkennen, den das AMS gerade gelesen hatte. Diese Zeile und "
+        "{survivor} waren immer eine einzige physische Spule, von ihren zwei Seiten gesehen. "
+        "Stelle sie aus dem Papierkorb wieder her, falls das nicht stimmt."
+    ),
 }
 
 
 def _retired_reason(survivor: str, language: str) -> str:
-    """The caption, in Spanish for a Spanish instance and English for everything else —
-    the same fallback `colour_name` makes, and for the same reason: this is stored data,
-    written once, in the language the household spoke when it happened."""
-    template = _RETIRED_BY_UPGRADE[
-        "es" if language.replace("_", "-").split("-")[0].strip().lower() == "es" else "en"
-    ]
+    """The caption, in Spanish or German for such an instance and English for everything
+    else — the same fallback `colour_name` makes, and for the same reason: this is stored
+    data, written once, in the language the household spoke when it happened."""
+    template = _RETIRED_BY_UPGRADE[base_language(language)]
     return template.format(survivor=survivor)
 
 
@@ -139,7 +138,8 @@ class DetectSpool:
             await self._tray_emptied(reading.tray)
             return
         if reading.tag is None:
-            return  # unreadable tag: nothing automatic is possible — see the module docstring
+            await self._register_unknown(reading)
+            return
         # Before anything reads the inventory: a row that predates v2.6 knows its chip but
         # not its reel, and every question below is asked of the reel first. Healing here
         # means the rest of this use case sees one consistent world instead of each branch
@@ -322,9 +322,9 @@ class DetectSpool:
     async def _register_unknown(self, reading: TrayReading) -> None:
         """UC-01 on the printer's say-so, when the reading describes the spool in full.
 
-        Registered into storage, never straight into the slot: the ordinary mount path
-        below owns displacement and the one-spool-per-tray index, and giving registration
-        a second way into a tray would give that rule a second implementation.
+        Tagged reels register in storage and use the identity-based mount path.
+        Untagged reels register into an empty slot under the registration transaction's
+        occupant guard; they cannot displace an assignment or be identified on a shelf.
 
         The idempotence hinge is the **reel** lookup, and that is the whole of this
         release's correction. A reel the ledger already owns is recognised wherever it
@@ -345,11 +345,30 @@ class DetectSpool:
         registers the same reel first. `RegisterSpool`'s duplicate-tag guard closes it, and
         losing that race is not a failure: the spool exists, which is all this method wants.
         """
-        if not self.auto_register or reading.tag is None:
+        if not self.auto_register or (reading.tag is None and not self.auto_mount):
             return
+        occupant = await self.spools.find_by_location(AmsSlot(reading.tray))
+        if occupant is not None:
+            if reading.tag is not None:
+                if occupant.tag_uid is None:
+                    return  # A manual assignment stays until the tag path resolves the reel.
+            elif reading.material is None or reading.colour is None:
+                return  # nothing to compare the occupant against
+            elif self._describes(occupant, reading):
+                return  # the printer still describes the occupant: the manual mount stands
+            else:
+                # The filament was changed on the printer without the tray ever reading
+                # empty, so no unmount was ever triggered. A tagged occupant would read its
+                # tag, and an untagged one that no longer matches material and colour is
+                # stale: release the slot, then register or re-mount below.
+                await self._tray_emptied(reading.tray)
         if reading.material is None or reading.colour is None:
             return  # a spool the system cannot describe is a spool it must not invent
-        if reading.reel is not None:
+        if reading.tag is None:
+            if await self._mount_stored_lookalike(reading):
+                return
+            candidates = []
+        elif reading.reel is not None:
             if await self.spools.find_by_reel(reading.reel):
                 # We own this reel. Where it is standing is the resolution's business, not
                 # registration's — and asking would reintroduce the very question that made
@@ -396,7 +415,10 @@ class DetectSpool:
                         else self.default_opening_weight
                     ),
                     core_weight=self.default_core_weight,
-                    vendor=BAMBU_VENDOR,
+                    vendor=BAMBU_VENDOR if reading.tag is not None else None,
+                    # No chip can identify an unmounted reel; keep registration and the
+                    # empty-slot guard in one transaction so replays cannot mint twins.
+                    location=AmsSlot(reading.tray) if reading.tag is None else None,
                     # The product name alone would be born twice for two reels of one
                     # product in two colours, so the colour's name rides along — in the
                     # instance's language, decided now, because a label is stored data.
@@ -413,6 +435,9 @@ class DetectSpool:
                     # The opening balance is the configured default nobody confirmed
                     # today, and the history's provenance label must say so.
                     movement_source=MovementSource.AUTOMATIC,
+                    opening_basis="DETECTED_NOMINAL"
+                    if reading.weight is not None
+                    else "CONFIGURED_DEFAULT",
                     # Reaching here with candidates means the chip is spoken for but the
                     # reel is genuinely new — two reels whose chip UIDs collide, or a
                     # legacy row that speaks for a different reel. Either way the duplicate
@@ -433,6 +458,42 @@ class DetectSpool:
             # resolution below still reports the unknown tag or mounts what does exist —
             # the gateway logs and drops readings, so nothing upstream would retry this.
             LOGGER.exception("auto-registration of tag %s failed", reading.tag)
+
+    @staticmethod
+    def _describes(spool: Spool, reading: TrayReading) -> bool:
+        """Whether a chipless reading still matches this spool: tagged spools never do,
+        because a tagged reel would have reported its tag."""
+        return (
+            spool.tag_uid is None
+            and reading.material is not None
+            and spool.material == Material.from_printer(reading.material)
+            and spool.colour == reading.colour
+        )
+
+    async def _mount_stored_lookalike(self, reading: TrayReading) -> bool:
+        """A chipless reel with no identity: reuse the shelved spool that looks like it.
+
+        shortcut: material + colour is the only signal a chipless reel gives, so it is
+        used only when exactly one stored *untagged* spool matches (a tagged reel would
+        have reported its tag); with two or more the answer is
+        a guess, and a new row is registered instead (the old behaviour).
+        """
+        if reading.material is None:  # pragma: no cover - caller checked
+            return False
+        material = Material.from_printer(reading.material)
+        async with self.uow:
+            stored = [
+                s
+                for s in await self.spools.list(SpoolFilter(location_kind="STORAGE"))
+                if s.tag_uid is None and s.material == material and s.colour == reading.colour
+            ]
+            if len(stored) != 1:
+                return False
+            if await self.spools.find_by_location(AmsSlot(reading.tray)) is not None:
+                return False  # lost a race with a concurrent mount
+            await displace_and_mount(self.spools, stored[0], reading.tray)
+        await self.events.publish(SpoolMounted(spool_id=stored[0].id, tray=reading.tray))
+        return True
 
     async def _tag_appeared(self, reading: TrayReading, tag: TagUid, tray: TrayRef) -> None:
         """UC-02, automatic: resolve the reel, then mount — or ask.

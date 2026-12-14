@@ -4,7 +4,7 @@ Auto-registration builds a spool's label from what the printer said, and two ree
 product in two colours would otherwise be born with identical labels — the user's shelf
 cannot tell "PLA Basic" from "PLA Basic" (docs/04-use-cases.md UC-02). The name is baked
 into the label at registration time, because a label is stored user data rather than a
-translated view: a Spanish instance writes Spanish once, and changing the language later
+translated view: a Spanish or German instance writes its own language once, and changing the language later
 renames nothing.
 
 Classification runs in HSL, not by nearest-RGB distance. RGB distance reads a dark red as
@@ -20,29 +20,33 @@ import re
 
 from .colour import Colour
 
-#: The anchor palette: bucket → (English, Spanish). Twenty names on purpose — a label is
-#: read on a card across a room, and "Cerulean" helps nobody find a reel on a shelf.
-_NAMES: dict[str, tuple[str, str]] = {
-    "black": ("Black", "Negro"),
-    "white": ("White", "Blanco"),
-    "grey": ("Grey", "Gris"),
-    "red": ("Red", "Rojo"),
-    "dark_red": ("Dark Red", "Rojo oscuro"),
-    "orange": ("Orange", "Naranja"),
-    "brown": ("Brown", "Marrón"),
-    "beige": ("Beige", "Beige"),
-    "yellow": ("Yellow", "Amarillo"),
-    "gold": ("Gold", "Dorado"),
-    "lime": ("Lime", "Lima"),
-    "green": ("Green", "Verde"),
-    "dark_green": ("Dark Green", "Verde oscuro"),
-    "teal": ("Teal", "Verde azulado"),
-    "cyan": ("Cyan", "Cian"),
-    "blue": ("Blue", "Azul"),
-    "navy": ("Navy", "Azul marino"),
-    "purple": ("Purple", "Morado"),
-    "magenta": ("Magenta", "Magenta"),
-    "pink": ("Pink", "Rosa"),
+#: The languages a name exists in, in the order of `_NAMES`' tuples. English first, because
+#: it is the fallback for every language not listed here — the panel translator's rule.
+_LANGUAGES = ("en", "es", "de")
+
+#: The anchor palette: bucket → (English, Spanish, German). Twenty names on purpose — a
+#: label is read on a card across a room, and "Cerulean" helps nobody find a reel on a shelf.
+_NAMES: dict[str, tuple[str, str, str]] = {
+    "black": ("Black", "Negro", "Schwarz"),
+    "white": ("White", "Blanco", "Weiß"),
+    "grey": ("Grey", "Gris", "Grau"),
+    "red": ("Red", "Rojo", "Rot"),
+    "dark_red": ("Dark Red", "Rojo oscuro", "Dunkelrot"),
+    "orange": ("Orange", "Naranja", "Orange"),
+    "brown": ("Brown", "Marrón", "Braun"),
+    "beige": ("Beige", "Beige", "Beige"),
+    "yellow": ("Yellow", "Amarillo", "Gelb"),
+    "gold": ("Gold", "Dorado", "Gold"),
+    "lime": ("Lime", "Lima", "Hellgrün"),
+    "green": ("Green", "Verde", "Grün"),
+    "dark_green": ("Dark Green", "Verde oscuro", "Dunkelgrün"),
+    "teal": ("Teal", "Verde azulado", "Petrol"),
+    "cyan": ("Cyan", "Cian", "Cyan"),
+    "blue": ("Blue", "Azul", "Blau"),
+    "navy": ("Navy", "Azul marino", "Marineblau"),
+    "purple": ("Purple", "Morado", "Lila"),
+    "magenta": ("Magenta", "Magenta", "Magenta"),
+    "pink": ("Pink", "Rosa", "Rosa"),
 }
 
 # The achromatic gates. Hue carries no information below _GREY_BELOW saturation, and a
@@ -60,11 +64,11 @@ _BEIGE_LIGHTNESS_ABOVE = 0.55
 def colour_name(colour: Colour, language: str = "en") -> str:
     """The nearest anchor's name, in the instance's language.
 
-    Any regional Spanish ("es", "es-419") gets the Spanish names; every other language
-    falls back to English — the same fallback the panel translator makes.
+    Any regional Spanish ("es", "es-419") gets the Spanish names and any regional German
+    ("de", "de-AT") the German ones; every other language falls back to English — the same
+    fallback the panel translator makes.
     """
-    english, spanish = _NAMES[_bucket(colour)]
-    return spanish if _is_spanish(language) else english
+    return _NAMES[_bucket(colour)][_LANGUAGES.index(base_language(language))]
 
 
 def label_with_colour(name: str | None, colour: Colour, language: str = "en") -> str:
@@ -89,8 +93,11 @@ def label_with_colour(name: str | None, colour: Colour, language: str = "en") ->
     return f"{name} {colour_name(colour, language)}"
 
 
-def _is_spanish(language: str) -> bool:
-    return language.replace("_", "-").split("-")[0].strip().lower() == "es"
+def base_language(language: str) -> str:
+    """The language this module and the stored captions speak for `language`: its base
+    (`es-419` → `es`, `de_AT` → `de`) when that is one of ours, English otherwise."""
+    base = language.replace("_", "-").split("-")[0].strip().lower()
+    return base if base in _LANGUAGES else _LANGUAGES[0]
 
 
 def _bucket(colour: Colour) -> str:
