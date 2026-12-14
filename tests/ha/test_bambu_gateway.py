@@ -815,6 +815,31 @@ class TestDiscovery:
         describes it."""
         assert BambuLabGateway(as_hass(bambu_hass())).holders(A_PRINTER) == ()
 
+    @pytest.mark.parametrize(
+        "identifier",
+        [
+            ("unfoldedcircle",),
+            ("unfoldedcircle", "ucr3", "0000X"),
+            ("unfoldedcircle", "000000000000_UCD3-000000", "UCD3", "00000000"),
+        ],
+    )
+    async def test_a_foreign_identifier_that_is_not_a_pair_is_ignored(
+        self, identifier: tuple[str, ...]
+    ) -> None:
+        """Discovery walks every device in the house, not only upstream's, and one with
+        a longer identifier used to abort setup with a `ValueError`."""
+        hass = bambu_hass()
+        foreign = FakeDeviceEntry(
+            id="foreign-device",
+            identifiers=cast("frozenset[tuple[str, str]]", frozenset({identifier})),
+            name="Remote 3",
+        )
+        plant_devices(hass, [foreign, printer_device(), ams_device()])
+
+        readings = await BambuLabGateway(as_hass(hass)).current_trays()
+
+        assert len(readings) == 4
+
     async def test_a_holder_resolves_by_its_unique_id_when_there_is_no_device_registry(
         self,
     ) -> None:

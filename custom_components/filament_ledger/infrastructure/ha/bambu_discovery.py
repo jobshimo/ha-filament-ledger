@@ -245,9 +245,12 @@ def _upstream_identifier(device: dr.DeviceEntry | None) -> str | None:
     """
     if device is None:
         return None
-    for domain, value in device.identifiers:
-        if domain == UPSTREAM_PLATFORM:
-            return value
+    # Home Assistant types an identifier as a pair, but the registry does not enforce it:
+    # some integrations register longer tuples (Unfolded Circle writes three and four
+    # parts). Unpacking one of those would abort setup over a device that is not ours.
+    for identifier in device.identifiers:
+        if len(identifier) == 2 and identifier[0] == UPSTREAM_PLATFORM:
+            return identifier[1]
     return None
 
 
